@@ -1,0 +1,245 @@
+{
+  "name": "Agente de Contenido Social",
+  "description": "Genera y programa contenido automático para TikTok, Instagram y LinkedIn",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "days": 1,
+              "hours": 9,
+              "minutes": 0
+            }
+          ]
+        }
+      },
+      "id": "cron-trigger",
+      "name": "Trigger: Cada día a las 9 AM",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=http://{{ $env.OLLAMA_URL }}/api/generate",
+        "method": "POST",
+        "bodyParametersUi": "json",
+        "body": {
+          "json": {
+            "model": "{{ $env.OLLAMA_MODEL }}",
+            "prompt": "Eres un experto en redes sociales. Genera un post viral para {{ $env.CONTENT_TOPIC }}. Incluye:\n1. Título corto y atrapador\n2. Descripción (máx 280 caracteres)\n3. 5 hashtags relevantes\n4. Un CTA (call-to-action)\nFormato JSON con keys: titulo, descripcion, hashtags, cta",
+            "stream": false
+          }
+        }
+      },
+      "id": "ollama-generator",
+      "name": "LLM: Genera contenido con Ollama",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        550,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsonData": "{\n  \"content\": {{ $json.response }},\n  \"generated_at\": \"{{ now() }}\",\n  \"status\": \"pending_review\"\n}"
+      },
+      "id": "parse-response",
+      "name": "Parsear respuesta Ollama",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.INSTAGRAM_API_URL }}",
+        "method": "POST",
+        "headers": {
+          "parameters": {
+            "Authorization": "Bearer {{ $env.INSTAGRAM_TOKEN }}"
+          }
+        },
+        "bodyParametersUi": "json",
+        "body": {
+          "json": {
+            "caption": "{{ $json.content.descripcion }}\n\n{{ $json.content.hashtags }}",
+            "image_url": "{{ $json.image_url }}"
+          }
+        }
+      },
+      "id": "instagram-poster",
+      "name": "Post a Instagram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1150,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.TIKTOK_API_URL }}",
+        "method": "POST",
+        "headers": {
+          "parameters": {
+            "Authorization": "Bearer {{ $env.TIKTOK_TOKEN }}"
+          }
+        },
+        "bodyParametersUi": "json",
+        "body": {
+          "json": {
+            "caption": "{{ $json.content.descripcion }} {{ $json.content.hashtags }}",
+            "video_url": "{{ $json.video_url }}"
+          }
+        }
+      },
+      "id": "tiktok-poster",
+      "name": "Post a TikTok",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1150,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.LINKEDIN_API_URL }}",
+        "method": "POST",
+        "headers": {
+          "parameters": {
+            "Authorization": "Bearer {{ $env.LINKEDIN_TOKEN }}"
+          }
+        },
+        "bodyParametersUi": "json",
+        "body": {
+          "json": {
+            "content": "{{ $json.content.titulo }}\n\n{{ $json.content.descripcion }}\n\n{{ $json.content.cta }}\n\n{{ $json.content.hashtags }}"
+          }
+        }
+      },
+      "id": "linkedin-poster",
+      "name": "Post a LinkedIn",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1150,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:5984/social_posts",
+        "authentication": "none",
+        "bodyParametersUi": "json",
+        "body": {
+          "json": {
+            "content": "{{ $json.content }}",
+            "posted_to": [
+              "instagram",
+              "tiktok",
+              "linkedin"
+            ],
+            "timestamp": "{{ now() }}",
+            "status": "published"
+          }
+        }
+      },
+      "id": "save-to-db",
+      "name": "Guardar en base de datos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1450,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "cron-trigger": {
+      "main": [
+        [
+          {
+            "node": "ollama-generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ollama-generator": {
+      "main": [
+        [
+          {
+            "node": "parse-response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "parse-response": {
+      "main": [
+        [
+          {
+            "node": "instagram-poster",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "tiktok-poster",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "linkedin-poster",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "instagram-poster": {
+      "main": [
+        [
+          {
+            "node": "save-to-db",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "tiktok-poster": {
+      "main": [
+        [
+          {
+            "node": "save-to-db",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "linkedin-poster": {
+      "main": [
+        [
+          {
+            "node": "save-to-db",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

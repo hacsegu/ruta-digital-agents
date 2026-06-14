@@ -1,0 +1,128 @@
+{
+  "name": "Agente de Email Marketing",
+  "description": "Segmentación, personalización y envío de campañas email automatizadas",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "days": 1,
+              "hours": 8,
+              "minutes": 0
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Trigger: Cada día a las 8 AM",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:5984/contacts?include_docs=true"
+      },
+      "id": "load-contacts",
+      "name": "Cargar lista de contactos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [550, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.OLLAMA_URL }}/api/generate",
+        "method": "POST",
+        "bodyParametersUi": "json",
+        "body": {
+          "json": {
+            "model": "{{ $env.OLLAMA_MODEL }}",
+            "prompt": "Analiza este contacto: {{ $json.nombre }}, interés: {{ $json.interes }}, segmento: {{ $json.segmento }}. Determina si es 'tech', 'business' o 'beginner'. Responde solo con el segmento.",
+            "stream": false
+          }
+        }
+      },
+      "id": "segmentation-ai",
+      "name": "Segmentación IA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.OLLAMA_URL }}/api/generate",
+        "method": "POST",
+        "bodyParametersUi": "json",
+        "body": {
+          "json": {
+            "model": "{{ $env.OLLAMA_MODEL }}",
+            "prompt": "Genera un email personalizado para {{ $json.nombre }} ({{ $json.segmento }}). Tema: Newsletter Junio. Incluye: subject, body (max 200 palabras), cta. Formato JSON.",
+            "stream": false
+          }
+        }
+      },
+      "id": "generate-email",
+      "name": "Generar email personalizado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1150, 300]
+    },
+    {
+      "parameters": {
+        "service": "gmail",
+        "from": "={{ $env.GMAIL_EMAIL }}",
+        "to": "={{ $json.email }}",
+        "subject": "={{ $json.email_content.subject }}",
+        "textContent": "={{ $json.email_content.body }}"
+      },
+      "id": "send-email",
+      "name": "Gmail: Enviar email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [1450, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:5984/email_logs",
+        "authentication": "none",
+        "bodyParametersUi": "json",
+        "body": {
+          "json": {
+            "email": "={{ $json.email }}",
+            "nombre": "={{ $json.nombre }}",
+            "segmento": "={{ $json.segmento }}",
+            "subject": "={{ $json.email_content.subject }}",
+            "sent_at": "{{ now() }}",
+            "status": "sent",
+            "tracking_pixel": "utm_campaign=newsletter_junio&utm_source=email"
+          }
+        }
+      },
+      "id": "save-log",
+      "name": "Guardar log de envío",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1750, 300]
+    }
+  ],
+  "connections": {
+    "schedule-trigger": {
+      "main": [[{"node": "load-contacts", "type": "main", "index": 0}]]
+    },
+    "load-contacts": {
+      "main": [[{"node": "segmentation-ai", "type": "main", "index": 0}]]
+    },
+    "segmentation-ai": {
+      "main": [[{"node": "generate-email", "type": "main", "index": 0}]]
+    },
+    "generate-email": {
+      "main": [[{"node": "send-email", "type": "main", "index": 0}]]
+    },
+    "send-email": {
+      "main": [[{"node": "save-log", "type": "main", "index": 0}]]
+    }
+  }
+}
